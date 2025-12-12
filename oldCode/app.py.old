@@ -1,0 +1,464 @@
+import os
+import uuid
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_file
+from flask_login import LoginManager, login_user, logout_user, login_required, current_user
+from werkzeug.utils import secure_filename
+from PIL import Image
+import paypalrestsdk
+import stripe
+
+from config import Config
+from models import db, User, KitchenDesign, Cart, Purchase, PaymentTransaction
+from forms import LoginForm, RegistrationForm, DesignUploadForm, CheckoutForm
+
+app = Flask(__name__)
+app.config.from_object(Config)
+
+# Initialize extensions
+db.init_app(app)
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'login'
+login_manager.login_message_category = 'info'
+
+# Configure PayPal
+paypalrestsdk.configure({
+    "mode": app.config['PAYPAL_MODE'],
+    "client_id": app.config['PAYPAL_CLIENT_ID'],
+    "client_secret": app.config['PAYPAL_CLIENT_SECRET']
+})
+
+# Configure Stripe
+stripe.api_key = app.config['STRIPE_SECRET_KEY']
+
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
+
+def allowed_file(filename):
+    return '.' in filename and \
+           filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
+
+def save_design_image(file):
+    if file and allowed_file(file.filename):
+        # Generate unique filename
+        filename = secure_filename(file.filename)
+        unique_filename = f"{uuid.uuid4()}_{filename}"
+        
+        # Ensure upload directory exists
+        os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+        
+        filepath = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
+        file.save(filepath)
+        
+        # Optional: Process image (resize, convert format, etc.)
+        try:
+            with Image.open(filepath) as img:
+                # Convert to RGB if necessary
+                if img.mode in ('RGBA', 'P'):
+                    img = img.convert('RGB')
+                
+                # Save in consistent format (JPEG)
+                base_name = os.path.splitext(unique_filename)[0]
+                jpg_filename = f"{base_name}.jpg"
+                jpg_filepath = os.path.join(app.config['UPLOAD_FOLDER'], jpg_filename)
+                img.save(jpg_filepath, 'JPEG', quality=85)
+                
+                # Remove original if it's not JPG
+                if not filename.lower().endswith('.jpg'):
+                    os.remove(filepath)
+                
+                return jpg_filename
+        except Exception as e:
+            app.logger.error(f"Error processing image: {e}")
+            return unique_filename
+    
+    return None
+
+# Routes
+@app.route('/')
+def index():
+    designs = KitchenDesign.query.filter_by(is_active=True).order_by(KitchenDesign.created_at.desc()).limit(6).all()
+    return render_template('index.html', designs=designs)
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    
+    form = RegistrationForm()
+    if form.validate_on_submit():
+        if form.password.data != form.confirm_password.data:
+            flash('Passwords do not match', 'danger')
+            return render_template('register.html', form=form)
+        
+        user = User(
+            username=form.username.data,
+            email=form.email.data
+        )
+        user.set_password(form.password.data)
+        
+        db.session.add(user)
+        db.session.commit()
+        
+        flash('Registration successful! Please log in.', 'success')
+        return redirect(url_for('login'))
+    
+    return render_template('register.html', form=form)
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    
+    form = LoginForm()
+    if form.validate_on_submit():
+        user = User.query.filter_by(username=form.username.data).first()
+        
+        if user and user.check_password(form.password.data):
+            login_user(user)
+            next_page = request.args.get('next')
+            return redirect(next_page) if next_page else redirect(url_for('index'))
+        else:
+            flash('Login failed. Check username and password.', 'danger')
+    
+    return render_template('login.html', form=form)
+
+@app.route('/logout')
+@login_required
+def logout():
+    logout_user()
+    flash('You have been logged out.', 'info')
+    return redirect(url_for('index'))
+
+@app.route('/browse')
+def browse_designs():
+    page = request.args.get('page', 1, type=int)
+    designs = KitchenDesign.query.filter_by(is_active=True).order_by(KitchenDesign.created_at.desc()).paginate(
+        page=page, per_page=12, error_out=False
+    )
+    return render_template('browse.html', designs=designs)
+
+@app.route('/design/<int:design_id>')
+def design_detail(design_id):
+    design = KitchenDesign.query.get_or_404(design_id)
+    if not design.is_active and not current_user.is_admin:
+        flash('Design not available.', 'danger')
+        return redirect(url_for('browse_designs'))
+    
+    in_cart = False
+    purchased = False
+    if current_user.is_authenticated:
+        in_cart = Cart.query.filter_by(user_id=current_user.id, design_id=design_id).first() is not None
+        purchased = Purchase.query.filter_by(user_id=current_user.id, design_id=design_id).first() is not None
+    
+    return render_template('design_detail.html', design=design, in_cart=in_cart, purchased=purchased)
+
+@app.route('/add_to_cart/<int:design_id>')
+@login_required
+def add_to_cart(design_id):
+    design = KitchenDesign.query.get_or_404(design_id)
+    
+    # Check if already in cart
+    existing_cart_item = Cart.query.filter_by(user_id=current_user.id, design_id=design_id).first()
+    if existing_cart_item:
+        flash('Design already in cart.', 'info')
+        return redirect(url_for('design_detail', design_id=design_id))
+    
+    # Check if already purchased
+    existing_purchase = Purchase.query.filter_by(user_id=current_user.id, design_id=design_id).first()
+    if existing_purchase:
+        flash('You have already purchased this design.', 'info')
+        return redirect(url_for('design_detail', design_id=design_id))
+    
+    cart_item = Cart(user_id=current_user.id, design_id=design_id)
+    db.session.add(cart_item)
+    db.session.commit()
+    
+    flash('Design added to cart.', 'success')
+    return redirect(url_for('design_detail', design_id=design_id))
+
+@app.route('/remove_from_cart/<int:cart_id>')
+@login_required
+def remove_from_cart(cart_id):
+    cart_item = Cart.query.get_or_404(cart_id)
+    
+    if cart_item.user_id != current_user.id:
+        flash('Unauthorized action.', 'danger')
+        return redirect(url_for('cart'))
+    
+    db.session.delete(cart_item)
+    db.session.commit()
+    
+    flash('Design removed from cart.', 'success')
+    return redirect(url_for('cart'))
+
+@app.route('/cart')
+@login_required
+def cart():
+    cart_items = Cart.query.filter_by(user_id=current_user.id).join(KitchenDesign).all()
+    total_amount = sum(item.design.price for item in cart_items)
+    
+    return render_template('cart.html', cart_items=cart_items, total_amount=total_amount)
+
+@app.route('/checkout', methods=['GET', 'POST'])
+@login_required
+def checkout():
+    cart_items = Cart.query.filter_by(user_id=current_user.id).all()
+    
+    if not cart_items:
+        flash('Your cart is empty.', 'warning')
+        return redirect(url_for('cart'))
+    
+    total_amount = sum(item.design.price for item in cart_items)
+    form = CheckoutForm()
+    
+    if form.validate_on_submit():
+        payment_method = form.payment_method.data
+        
+        if payment_method == 'paypal':
+            return redirect(url_for('create_paypal_payment', total=total_amount))
+        elif payment_method == 'stripe':
+            return redirect(url_for('stripe_checkout', total=total_amount))
+    
+    return render_template('checkout.html', form=form, total_amount=total_amount, cart_items=cart_items)
+
+# PayPal Integration
+@app.route('/create-paypal-payment')
+@login_required
+def create_paypal_payment():
+    total_amount = float(request.args.get('total', 0))
+    
+    payment = paypalrestsdk.Payment({
+        "intent": "sale",
+        "payer": {
+            "payment_method": "paypal"
+        },
+        "redirect_urls": {
+            "return_url": url_for('execute_paypal_payment', _external=True),
+            "cancel_url": url_for('checkout', _external=True)
+        },
+        "transactions": [{
+            "item_list": {
+                "items": [{
+                    "name": "Kitchen Design Purchase",
+                    "sku": "kitchen-design",
+                    "price": f"{total_amount:.2f}",
+                    "currency": "USD",
+                    "quantity": 1
+                }]
+            },
+            "amount": {
+                "total": f"{total_amount:.2f}",
+                "currency": "USD"
+            },
+            "description": "Purchase of kitchen design files"
+        }]
+    })
+    
+    if payment.create():
+        return redirect(payment.links[1].href)  # Redirect to PayPal approval URL
+    else:
+        flash('Payment creation failed.', 'danger')
+        return redirect(url_for('checkout'))
+
+@app.route('/execute-paypal-payment')
+@login_required
+def execute_paypal_payment():
+    payment_id = request.args.get('paymentId')
+    payer_id = request.args.get('PayerID')
+    
+    payment = paypalrestsdk.Payment.find(payment_id)
+    
+    if payment.execute({"payer_id": payer_id}):
+        # Payment successful
+        cart_items = Cart.query.filter_by(user_id=current_user.id).all()
+        
+        for cart_item in cart_items:
+            purchase = Purchase(
+                user_id=current_user.id,
+                design_id=cart_item.design_id,
+                amount=cart_item.design.price,
+                payment_method='paypal',
+                transaction_id=payment_id
+            )
+            db.session.add(purchase)
+            db.session.delete(cart_item)
+        
+        db.session.commit()
+        flash('Payment successful! Your designs are now available for download.', 'success')
+        return redirect(url_for('my_designs'))
+    else:
+        flash('Payment execution failed.', 'danger')
+        return redirect(url_for('checkout'))
+
+# Stripe Integration
+@app.route('/stripe-checkout')
+@login_required
+def stripe_checkout():
+    total_amount = float(request.args.get('total', 0))
+    
+    try:
+        checkout_session = stripe.checkout.Session.create(
+            payment_method_types=['card'],
+            line_items=[{
+                'price_data': {
+                    'currency': 'usd',
+                    'product_data': {
+                        'name': 'Kitchen Design Purchase',
+                    },
+                    'unit_amount': int(total_amount * 100),
+                },
+                'quantity': 1,
+            }],
+            mode='payment',
+            success_url=url_for('stripe_success', _external=True) + '?session_id={CHECKOUT_SESSION_ID}',
+            cancel_url=url_for('checkout', _external=True),
+            customer_email=current_user.email,
+        )
+        
+        return redirect(checkout_session.url)
+    except Exception as e:
+        flash('Error creating Stripe checkout session.', 'danger')
+        return redirect(url_for('checkout'))
+
+@app.route('/stripe-success')
+@login_required
+def stripe_success():
+    session_id = request.args.get('session_id')
+    
+    try:
+        session = stripe.checkout.Session.retrieve(session_id)
+        
+        if session.payment_status == 'paid':
+            cart_items = Cart.query.filter_by(user_id=current_user.id).all()
+            
+            for cart_item in cart_items:
+                purchase = Purchase(
+                    user_id=current_user.id,
+                    design_id=cart_item.design_id,
+                    amount=cart_item.design.price,
+                    payment_method='stripe',
+                    transaction_id=session.payment_intent
+                )
+                db.session.add(purchase)
+                db.session.delete(cart_item)
+            
+            db.session.commit()
+            flash('Payment successful! Your designs are now available for download.', 'success')
+        else:
+            flash('Payment not completed.', 'warning')
+        
+        return redirect(url_for('my_designs'))
+    
+    except Exception as e:
+        flash('Error processing payment.', 'danger')
+        return redirect(url_for('checkout'))
+
+@app.route('/my-designs')
+@login_required
+def my_designs():
+    purchases = Purchase.query.filter_by(user_id=current_user.id).join(KitchenDesign).all()
+    return render_template('my_designs.html', purchases=purchases)
+
+@app.route('/download-design/<int:purchase_id>')
+@login_required
+def download_design(purchase_id):
+    purchase = Purchase.query.get_or_404(purchase_id)
+    
+    if purchase.user_id != current_user.id:
+        flash('Unauthorized access.', 'danger')
+        return redirect(url_for('my_designs'))
+    
+    design = purchase.design
+    file_path = os.path.join(app.config['UPLOAD_FOLDER'], design.image_filename)
+    
+    if not os.path.exists(file_path):
+        flash('Design file not found.', 'danger')
+        return redirect(url_for('my_designs'))
+    
+    return send_file(file_path, as_attachment=True, download_name=f"kitchen_design_{design.id}.jpg")
+
+# Admin Routes
+@app.route('/admin')
+@login_required
+def admin_dashboard():
+    if not current_user.is_admin:
+        flash('Access denied.', 'danger')
+        return redirect(url_for('index'))
+    
+    designs = KitchenDesign.query.all()
+    users = User.query.all()
+    purchases = Purchase.query.all()
+    
+    return render_template('admin.html', designs=designs, users=users, purchases=purchases)
+
+@app.route('/admin/upload-design', methods=['GET', 'POST'])
+@login_required
+def admin_upload_design():
+    if not current_user.is_admin:
+        flash('Access denied.', 'danger')
+        return redirect(url_for('index'))
+    
+    form = DesignUploadForm()
+    
+    if form.validate_on_submit():
+        image_filename = save_design_image(form.image.data)
+        
+        if image_filename:
+            design = KitchenDesign(
+                title=form.title.data,
+                description=form.description.data,
+                image_filename=image_filename,
+                square_footage=form.square_footage.data,
+                ovens_count=form.ovens_count.data,
+                burners_count=form.burners_count.data,
+                range_hood_type=form.range_hood_type.data,
+                price=form.price.data,
+                created_by=current_user.id
+            )
+            
+            db.session.add(design)
+            db.session.commit()
+            
+            flash('Design uploaded successfully!', 'success')
+            return redirect(url_for('admin_dashboard'))
+        else:
+            flash('Error uploading image.', 'danger')
+    
+    return render_template('upload_design.html', form=form)
+
+@app.route('/admin/toggle-design/<int:design_id>')
+@login_required
+def admin_toggle_design(design_id):
+    if not current_user.is_admin:
+        flash('Access denied.', 'danger')
+        return redirect(url_for('index'))
+    
+    design = KitchenDesign.query.get_or_404(design_id)
+    design.is_active = not design.is_active
+    db.session.commit()
+    
+    status = "activated" if design.is_active else "deactivated"
+    flash(f'Design {status} successfully.', 'success')
+    return redirect(url_for('admin_dashboard'))
+
+# Initialize database
+@app.before_first_request
+def create_tables():
+    db.create_all()
+    
+    # Create admin user if not exists
+    admin = User.query.filter_by(username='admin').first()
+    if not admin:
+        admin = User(
+            username='admin',
+            email='admin@kitchendesigns.com',
+            is_admin=True
+        )
+        admin.set_password('admin123')
+        db.session.add(admin)
+        db.session.commit()
+
+if __name__ == '__main__':
+    app.run(debug=True)

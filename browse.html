@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1>Browse Kitchen Designs</h1>
+        <p class="lead">Discover amazing kitchen designs for your home</p>
+    </div>
+</div>
+
+<div class="row">
+    {% for design in designs.items %}
+    <div class="col-md-4 mb-4">
+        <div class="card h-100">
+            <img src="{{ url_for('static', filename='uploads/designs/' + design.image_filename) }}" 
+                 class="card-img-top" alt="{{ design.title }}" style="height: 200px; object-fit: cover;">
+            <div class="card-body">
+                <h5 class="card-title">{{ design.title }}</h5>
+                <p class="card-text">{{ design.description[:100] }}{% if design.description|length > 100 %}...{% endif %}</p>
+                <ul class="list-unstyled">
+                    <li><strong>Square Footage:</strong> {{ design.square_footage }} sq ft</li>
+                    <li><strong>Ovens:</strong> {{ design.ovens_count }}</li>
+                    <li><strong>Burners:</strong> {{ design.burners_count }}</li>
+                    <li><strong>Range Hood:</strong> {{ design.range_hood_type }}</li>
+                </ul>
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="h5 text-primary">${{ "%.2f"|format(design.price) }}</span>
+                    <a href="{{ url_for('design_detail', design_id=design.id) }}" class="btn btn-primary">View Details</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Pagination -->
+<nav aria-label="Design pagination">
+    <ul class="pagination justify-content-center">
+        {% for page_num in designs.iter_pages() %}
+            {% if page_num %}
+                <li class="page-item {% if page_num == designs.page %}active{% endif %}">
+                    <a class="page-link" href="{{ url_for('browse_designs', page=page_num) }}">{{ page_num }}</a>
+                </li>
+            {% else %}
+                <li class="page-item disabled"><span class="page-link">...</span></li>
+            {% endif %}
+        {% endfor %}
+    </ul>
+</nav>
+{% endblock %}

@@ -1,0 +1,15 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "setup-environment",
+            "type": "shell",
+            "command": "bash -lc 'source \"${workspaceFolder}/set_env.sh\" && ${workspaceFolder}/venv/bin/python -m pip install -r \"${workspaceFolder}/requirements.txt\"'",
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

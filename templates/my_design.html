@@ -1,0 +1,69 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>My Purchased Designs</h2>
+    <div>
+        <a href="{{ url_for('browse_designs') }}" class="btn btn-outline-primary me-2">
+            <i class="fas fa-shopping-cart"></i> Browse More Designs
+        </a>
+        <a href="{{ url_for('logout') }}" class="btn btn-outline-danger">
+            <i class="fas fa-sign-out-alt"></i> Logout
+        </a>
+    </div>
+</div>
+
+{% if purchases %}
+<div class="row">
+    {% for purchase in purchases %}
+    <div class="col-md-4 mb-4">
+        <div class="card h-100 shadow-sm">
+            {% if purchase.design.image_filename %}
+            <img src="{{ url_for('uploaded_file', filename=purchase.design.image_filename) }}" 
+                 class="card-img-top" alt="{{ purchase.design.title }}"
+                 style="height: 250px; object-fit: cover;"
+                 onerror="this.src='https://via.placeholder.com/300x250/f8f9fa/6c757d?text=Design+Image'">
+            {% else %}
+            <img src="https://via.placeholder.com/300x250/f8f9fa/6c757d?text=No+Image" 
+                 class="card-img-top" alt="No image available"
+                 style="height: 250px; object-fit: cover;">
+            {% endif %}
+            <div class="card-body d-flex flex-column">
+                <h5 class="card-title">{{ purchase.design.title }}</h5>
+                <p class="card-text flex-grow-1">{{ purchase.design.description[:100] }}{% if purchase.design.description|length > 100 %}...{% endif %}</p>
+                
+                <ul class="list-unstyled small text-muted mb-3">
+                    <li><strong>Purchased:</strong> {{ purchase.purchase_date.strftime('%Y-%m-%d') }}</li>
+                    <li><strong>Price:</strong> ${{ "%.2f"|format(purchase.amount) }}</li>
+                    <li><strong>Payment Method:</strong> {{ purchase.payment_method|title }}</li>
+                </ul>
+                
+                <div class="mt-auto">
+                    <a href="{{ url_for('download_design', purchase_id=purchase.id) }}" class="btn btn-success w-100">
+                        <i class="fas fa-download"></i> Download Design
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center py-5">
+    <div class="card shadow-sm">
+        <div class="card-body py-5">
+            <i class="fas fa-box-open fa-3x text-muted mb-3"></i>
+            <h3 class="text-muted">No Designs Purchased Yet</h3>
+            <p class="text-muted">You haven't purchased any designs yet.</p>
+            <a href="{{ url_for('browse_designs') }}" class="btn btn-primary btn-lg mt-3">
+                <i class="fas fa-shopping-cart"></i> Browse Designs
+            </a>
+            <a href="{{ url_for('logout') }}" class="btn btn-outline-danger btn-lg mt-3 ms-2">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </a>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

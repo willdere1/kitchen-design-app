@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="hero-section bg-primary text-white py-5 mb-5 rounded">
+    <div class="container text-center">
+        <h1 class="display-4">Professional Kitchen Designs</h1>
+        <p class="lead">Discover amazing kitchen designs for your dream home</p>
+        <a href="{{ url_for('browse_designs') }}" class="btn btn-light btn-lg mt-3">Browse Designs</a>
+        {% if not current_user.is_authenticated %}
+            <a href="{{ url_for('register') }}" class="btn btn-outline-light btn-lg mt-3">Get Started</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="container">
+    <h2 class="text-center mb-4">Featured Kitchen Designs</h2>
+    
+    {% if designs %}
+    <div class="row">
+        {% for design in designs %}
+        <div class="col-md-4 mb-4">
+            <div class="card h-100 shadow-sm">
+                {% if design.image_filename %}
+                <img src="{{ url_for('uploaded_file', filename=design.image_filename) }}" 
+                     class="card-img-top" alt="{{ design.title }}" 
+                     style="height: 250px; object-fit: cover;"
+                     onerror="this.src='https://via.placeholder.com/300x250/f8f9fa/6c757d?text=Design+Image'">
+                {% else %}
+                <img src="https://via.placeholder.com/300x250/f8f9fa/6c757d?text=No+Image" 
+                     class="card-img-top" alt="No image available"
+                     style="height: 250px; object-fit: cover;">
+                {% endif %}
+                <div class="card-body d-flex flex-column">
+                    <h5 class="card-title">{{ design.title }}</h5>
+                    <p class="card-text flex-grow-1">{{ design.description[:100] }}{% if design.description|length > 100 %}...{% endif %}</p>
+                    <div class="mt-auto">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="h5 text-primary mb-0">${{ "%.2f"|format(design.price) }}</span>
+                            <small class="text-muted">{{ design.square_footage }} sq ft</small>
+                        </div>
+                        <a href="{{ url_for('design_detail', design_id=design.id) }}" class="btn btn-primary w-100">View Details</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    
+    <div class="text-center mt-4">
+        <a href="{{ url_for('browse_designs') }}" class="btn btn-outline-primary btn-lg">View All Designs</a>
+    </div>
+    {% else %}
+    <div class="text-center py-5">
+        <h3>No designs available yet</h3>
+        <p class="text-muted">Check back soon for amazing kitchen designs!</p>
+        {% if current_user.is_authenticated and current_user.is_admin %}
+            <a href="{{ url_for('admin_upload_design') }}" class="btn btn-primary btn-lg">Upload First Design</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- Login/Register Call to Action for Non-Logged-In Users -->
+{% if not current_user.is_authenticated %}
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card bg-light">
+                <div class="card-body text-center py-5">
+                    <h3 class="card-title">Ready to Find Your Perfect Kitchen?</h3>
+                    <p class="card-text lead mb-4">Join thousands of homeowners who found their dream kitchen with us</p>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <div class="card h-100">
+                                <div class="card-body">
+                                    <h5 class="card-title">New Customer?</h5>
+                                    <p class="card-text">Create an account to start browsing and purchasing designs</p>
+                                    <a href="{{ url_for('register') }}" class="btn btn-primary w-100">Register Now</a>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="card h-100">
+                                <div class="card-body">
+                                    <h5 class="card-title">Returning Customer?</h5>
+                                    <p class="card-text">Sign in to access your purchased designs and continue shopping</p>
+                                    <a href="{{ url_for('login') }}" class="btn btn-outline-primary w-100">Login</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="container mt-5">
+    <div class="row">
+        <div class="col-md-4 text-center mb-4">
+            <div class="feature-icon bg-primary text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
+                 style="width: 80px; height: 80px;">
+                <i class="fas fa-ruler-combined fs-4"></i>
+            </div>
+            <h4>Professional Designs</h4>
+            <p class="text-muted">Created by experienced kitchen designers with attention to detail.</p>
+        </div>
+        <div class="col-md-4 text-center mb-4">
+            <div class="feature-icon bg-success text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
+                 style="width: 80px; height: 80px;">
+                <i class="fas fa-dollar-sign fs-4"></i>
+            </div>
+            <h4>Affordable Pricing</h4>
+            <p class="text-muted">High-quality designs at competitive prices for every budget.</p>
+        </div>
+        <div class="col-md-4 text-center mb-4">
+            <div class="feature-icon bg-info text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" 
+                 style="width: 80px; height: 80px;">
+                <i class="fas fa-bolt fs-4"></i>
+            </div>
+            <h4>Instant Download</h4>
+            <p class="text-muted">Get immediate access to your purchased designs.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

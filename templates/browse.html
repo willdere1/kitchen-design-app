@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1>Browse Kitchen Designs</h1>
+        <p class="lead">Discover our collection of professional kitchen designs</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <p class="text-muted">Showing {{ designs.items|length }} of {{ designs.total }} designs</p>
+    </div>
+</div>
+
+<div class="row">
+    {% for design in designs.items %}
+    <div class="col-md-4 mb-4">
+        <div class="card h-100 shadow-sm">
+            {% if design.image_filename %}
+            <img src="{{ url_for('uploaded_file', filename=design.image_filename) }}" 
+                 class="card-img-top" alt="{{ design.title }}" 
+                 style="height: 250px; object-fit: cover;"
+                 onerror="this.src='https://via.placeholder.com/300x250/f8f9fa/6c757d?text=Design+Image'">
+            {% else %}
+            <img src="https://via.placeholder.com/300x250/f8f9fa/6c757d?text=No+Image" 
+                 class="card-img-top" alt="No image available"
+                 style="height: 250px; object-fit: cover;">
+            {% endif %}
+            <div class="card-body d-flex flex-column">
+                <h5 class="card-title">{{ design.title }}</h5>
+                <p class="card-text flex-grow-1">{{ design.description[:100] }}{% if design.description|length > 100 %}...{% endif %}</p>
+                
+                <ul class="list-unstyled small text-muted mb-3">
+                    <li><strong>Square Footage:</strong> {{ design.square_footage }} sq ft</li>
+                    <li><strong>Ovens:</strong> {{ design.ovens_count }}</li>
+                    <li><strong>Burners:</strong> {{ design.burners_count }}</li>
+                    <li><strong>Range Hood:</strong> {{ design.range_hood_type|replace('_', ' ')|title }}</li>
+                </ul>
+                
+                <div class="mt-auto">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="h5 text-primary mb-0">${{ "%.2f"|format(design.price) }}</span>
+                    </div>
+                    <a href="{{ url_for('design_detail', design_id=design.id) }}" class="btn btn-primary w-100">View Details</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <div class="text-center py-5">
+            <h3>No designs available</h3>
+            <p class="text-muted">Check back later for new kitchen designs.</p>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if designs.pages > 1 %}
+<nav aria-label="Design pagination" class="mt-4">
+    <ul class="pagination justify-content-center">
+        {% for page_num in designs.iter_pages(left_edge=2, right_edge=2, left_current=2, right_current=2) %}
+            {% if page_num %}
+                <li class="page-item {% if page_num == designs.page %}active{% endif %}">
+                    <a class="page-link" href="{{ url_for('browse_designs', page=page_num) }}">{{ page_num }}</a>
+                </li>
+            {% else %}
+                <li class="page-item disabled"><span class="page-link">...</span></li>
+            {% endif %}
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}
+{% endblock %}

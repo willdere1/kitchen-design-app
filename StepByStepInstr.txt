@@ -1,0 +1,39 @@
+
+# Create virtual environment
+python -m venv kitchen_env
+
+# Activate it
+# On macOS/Linux:
+source kitchen_env/bin/activate
+
+You should see (kitchen_env) in your terminal prompt indicating the virtual environment is active.
+3. Install all required packages
+bash
+
+pip install Flask==2.3.3 Werkzeu
+
+4. Verify installation
+bash
+
+pip list | grep Flask
+
+
+You should see Flask-Login in the list.
+
+5. Create your .env file
+bash
+
+# .env
+MYSQL_HOST=localhost
+MYSQL_USER=your_mysql_username
+MYSQL_PASSWORD=your_mysql_password
+MYSQL_DB=kitchen_designs
+SECRET_KEY=your-super-secret-key-123
+
+6. Run your application
+bash
+
+python app.py
+
+# to run mysql and connect using client prg
+mysql -u root -p
